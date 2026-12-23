@@ -86,6 +86,14 @@ input[type="text"] {
 .rewardCard .rcDesc { font-size: 14px; color: #b9c9da; line-height: 1.5; }
 #myUpgrades, #resultUpgrades { display: flex; flex-direction: column; gap: 5px; font-size: 15px; text-align: center; }
 .setRow { display: flex; gap: 14px; align-items: center; font-size: 16px; }
+#bindRows { display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow-y: auto; padding-right: 4px; }
+.bindRow { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-width: 300px; }
+.bindRow .bindLabel { font-size: 15px; }
+.bindKey {
+  font-size: 15px; min-width: 118px; padding: 6px 12px; background: #101722; color: #ffcf5e;
+  border: 1px solid #3d5a78; border-radius: 5px; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.bindKey.listening { border-color: #ffcf5e; background: #2a2410; color: #fff; }
 .setRow input[type="text"] { width: 180px; }
 .setRow input[type="range"] { width: 180px; }
 

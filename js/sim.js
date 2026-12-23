@@ -24,9 +24,21 @@ const PALETTES = [
   { name: '紫電の惑星', ground: 0x5d5470, ground2: 0x4b435c, rock: 0x776f8f, accent: 0xb49ae0, hazard: 0xd76bff, sky: 0x100e1c, fog: 0x1f1a30 },
 ];
 
+// ボスペア（MVP 2組）。ペアはシードから決まり、惑星パレットもペアに連動する
+export const BOSS_PAIRS = [
+  { mid: { id: 'mid1', name: '採掘機甲ドリルホーン' }, final: { id: 'final1', name: '防衛核センチネル・コア' }, palettes: [0, 2] },
+  { mid: { id: 'mid2', name: '凍結重機フロストドーザー' }, final: { id: 'final2', name: '磁嵐核ストーム・コア' }, palettes: [1, 3] },
+];
+export function pairIndexForSeed(seed) {
+  const rnd = mulberry32((seed ^ 0x85ebca6b) >>> 0);
+  return (rnd() * BOSS_PAIRS.length) | 0;
+}
+
 export function genField(seed) {
   const rnd = mulberry32(seed);
-  const palette = PALETTES[(rnd() * PALETTES.length) | 0];
+  const pairIdx = pairIndexForSeed(seed);
+  const pair = BOSS_PAIRS[pairIdx];
+  const palette = PALETTES[pair.palettes[(rnd() * pair.palettes.length) | 0]];
   const obstacles = [];
   let guard = 0;
   while (obstacles.length < 42 && guard++ < 400) {
@@ -43,16 +55,15 @@ export function genField(seed) {
     if (obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 5)) continue;
     hazards.push({ x, z, r: 3.5 + rnd() * 2.5 });
   }
-  // 拠点3つ（中心から離して配置）
+  // 拠点5つ（標準形。報酬は拠点5＋中ボス1＝6回）
   const bases = [];
-  const baseAngles = [rnd() * Math.PI * 2, 0, 0];
-  baseAngles[1] = baseAngles[0] + 2.1 + rnd() * 0.6;
-  baseAngles[2] = baseAngles[1] + 2.1 + rnd() * 0.6;
-  for (let i = 0; i < 3; i++) {
-    const d = 34 + rnd() * 22;
-    bases.push({ x: Math.cos(baseAngles[i]) * d, z: Math.sin(baseAngles[i]) * d, captured: false });
+  const startAngle = rnd() * Math.PI * 2;
+  for (let i = 0; i < 5; i++) {
+    const a = startAngle + (i / 5) * Math.PI * 2 + (rnd() - 0.5) * 0.5;
+    const d = 32 + rnd() * 24;
+    bases.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, captured: false });
   }
-  return { seed, palette, obstacles, hazards, bases };
+  return { seed, palette, obstacles, hazards, bases, pairIdx };
 }
 
 export const REWARDS = [
@@ -90,8 +101,8 @@ export function computeStats(up) {
 
 const MID_HP = { 1: 1400, 2: 2400, 3: 3100 };
 const FINAL_HP = { 1: 2400, 2: 4200, 3: 5300 };
-export const MID_BOSS = { id: 'mid1', name: '採掘機甲ドリルホーン' };
-export const FINAL_BOSS = { id: 'final1', name: '防衛核センチネル・コア' };
+export const MID_BOSS = BOSS_PAIRS[0].mid;
+export const FINAL_BOSS = BOSS_PAIRS[0].final;
 
 const ENEMY_DEFS = {
   A: { hp: 36, speed: 3.6, dmg: 10, range: 1.9, windup: 0.5, cool: 1.1, radius: 0.7 },
@@ -105,6 +116,9 @@ export class Sim {
   // players: [{id, name, colorIdx}]
   constructor(seed, playerInfos, onEvent) {
     this.field = genField(seed);
+    this.pair = BOSS_PAIRS[this.field.pairIdx];
+    this.midBoss = this.pair.mid;
+    this.finalBoss = this.pair.final;
     this.onEvent = onEvent || (() => {});
     this.clock = 0;
     this.phaseId = 0; // 0:探索1 / 1:中ボス以降 / 2:最終ボス以降
@@ -135,7 +149,7 @@ export class Sim {
     this.enemies = new Map();
     this.projectiles = [];
     this.telegraphs = [];
-    // 拠点の敵グループ（A×2, B×1, C×1 = 4体 × 3拠点 = 12体）
+    // 拠点の敵グループ（A×2, B×1, C×1 = 4体 × 5拠点 = 20体。同時に交戦する敵はアグロ範囲で制限される）
     this.field.bases.forEach((b, bi) => {
       const comp = ['A', 'A', 'B', 'C'];
       comp.forEach((type, k) => {
@@ -150,11 +164,11 @@ export class Sim {
     const e = {
       id: nextId++, type, x, z, facing: 0,
       hp: def ? def.hp : 100, maxHp: def ? def.hp : 100,
-      baseIdx, bossKind, state: 'idle', atkT: 0, cool: 0, patT: 0, patIdx: 0,
+      baseIdx, bossKind, bossId: '', bossName: '', state: 'idle', atkT: 0, cool: 0, patT: 0, patIdx: 0,
       chargeDx: 0, chargeDz: 0, chargeT: 0, flash: 0,
     };
-    if (bossKind === 'mid') { e.hp = e.maxHp = MID_HP[Math.min(3, this.players.size)] || 1400; e.radius = 2.2; }
-    if (bossKind === 'final') { e.hp = e.maxHp = FINAL_HP[Math.min(3, this.players.size)] || 2400; e.radius = 2.6; }
+    if (bossKind === 'mid') { e.hp = e.maxHp = MID_HP[Math.min(3, this.players.size)] || 1400; e.radius = 2.2; e.bossId = this.midBoss.id; e.bossName = this.midBoss.name; }
+    if (bossKind === 'final') { e.hp = e.maxHp = FINAL_HP[Math.min(3, this.players.size)] || 2400; e.radius = 2.6; e.bossId = this.finalBoss.id; e.bossName = this.finalBoss.name; }
     if (def) e.radius = def.radius;
     this.enemies.set(e.id, e);
     return e;
@@ -210,8 +224,8 @@ export class Sim {
       this.startShrink(RADIUS_1);
       const b = this.spawnEnemy('B', 0, -6, -1, 'mid');
       b.type = 'MID';
-      this.onEvent('*', { kind: 'bossSpawn', boss: 'mid', name: MID_BOSS.name });
-      this.onEvent('*', { kind: 'reveal', name: FINAL_BOSS.name });
+      this.onEvent('*', { kind: 'bossSpawn', boss: 'mid', name: this.midBoss.name });
+      this.onEvent('*', { kind: 'reveal', name: this.finalBoss.name });
       this.reviveOutPlayers();
     }
     if (!this.finalSpawned && this.clock >= FINAL_TIME) {
@@ -219,7 +233,7 @@ export class Sim {
       this.startShrink(RADIUS_2);
       const b = this.spawnEnemy('B', 0, -6, -1, 'final');
       b.type = 'FINAL';
-      this.onEvent('*', { kind: 'bossSpawn', boss: 'final', name: FINAL_BOSS.name });
+      this.onEvent('*', { kind: 'bossSpawn', boss: 'final', name: this.finalBoss.name });
       this.reviveOutPlayers();
     }
     // 縮小
@@ -248,7 +262,7 @@ export class Sim {
     // 勝敗
     if (this.finalDead) {
       this.over = true;
-      this.result = { clear: true, time: this.clock };
+      this.result = { clear: true, time: this.clock, finalBossId: this.finalBoss.id };
       this.onEvent('*', { kind: 'end', clear: true });
     } else if (this.alivePlayers().length === 0) {
       // 生存者が0＝誰も蘇生できないので即失敗（ダウン中の残り時間は待たない）
@@ -476,13 +490,20 @@ export class Sim {
       e.patT -= dt;
       if (e.patT <= 0) {
         e.patT = 2.6 + Math.random() * 1.2;
-        e.patIdx = (e.patIdx + 1) % (e.bossKind === 'final' ? 3 : 2);
-        const pat = e.patIdx;
-        if (pat === 0) { // 範囲叩き
+        // ボスごとの攻撃パターン（ペア2は斉射を持つ）
+        const pats = e.bossId === 'mid2' ? ['volley', 'slam']
+          : e.bossId === 'final2' ? ['volley', 'burst', 'charge']
+          : e.bossKind === 'final' ? ['slam', 'charge', 'burst'] : ['slam', 'charge'];
+        e.patIdx = (e.patIdx + 1) % pats.length;
+        const pat = pats[e.patIdx];
+        if (pat === 'slam') { // 範囲叩き
           e.state = 'windup'; e.atkT = 0.8; e.pendingAtk = 'slam';
           this.telegraphs.push({ x: e.x, z: e.z, r: e.bossKind === 'final' ? 4.2 : 3.6, t: 0.8, kind: 'slam', src: e.id });
-        } else if (pat === 1) { // 突進
+        } else if (pat === 'charge') { // 突進
           e.state = 'windup'; e.atkT = 0.6; e.pendingAtk = 'charge';
+          this.telegraphs.push({ x: target.x, z: target.z, r: 1.6, t: 0.6, kind: 'mark', src: e.id });
+        } else if (pat === 'volley') { // 狙撃斉射（ペア2）
+          e.state = 'windup'; e.atkT = 0.6; e.pendingAtk = 'volley';
           this.telegraphs.push({ x: target.x, z: target.z, r: 1.6, t: 0.6, kind: 'mark', src: e.id });
         } else { // 放射バースト（最終ボスのみ）
           e.state = 'windup'; e.atkT = 0.7; e.pendingAtk = 'burst';
@@ -529,9 +550,17 @@ export class Sim {
       e.chargeDx = Math.sin(a); e.chargeDz = Math.cos(a);
       e.chargeT = 0.55; e.chargeHit = false;
     } else if (kind === 'burst') {
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        this.projectiles.push({ id: nextId++, x: e.x, z: e.z, dx: Math.sin(a), dz: Math.cos(a), speed: 13, dmg: 10, from: 'enemy', t: 2.6 });
+      const n = e.bossId === 'final2' ? 16 : 12;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        this.projectiles.push({ id: nextId++, x: e.x, z: e.z, dx: Math.sin(a), dz: Math.cos(a), speed: e.bossId === 'final2' ? 15 : 13, dmg: 10, from: 'enemy', t: 2.6 });
+      }
+    } else if (kind === 'volley') {
+      const n = e.bossId === 'final2' ? 5 : 3;
+      const baseA = Math.atan2(target.x - e.x, target.z - e.z);
+      for (let i = 0; i < n; i++) {
+        const a = baseA + (i - (n - 1) / 2) * 0.22;
+        this.projectiles.push({ id: nextId++, x: e.x, z: e.z, dx: Math.sin(a), dz: Math.cos(a), speed: 18, dmg: 12, from: 'enemy', t: 2.4 });
       }
     }
     e.pendingAtk = '';
@@ -593,13 +622,14 @@ export class Sim {
       })),
       enemies: [...this.enemies.values()].map(e => ({
         id: e.id, type: e.type, x: e.x, z: e.z, facing: e.facing,
-        hp: e.hp, maxHp: e.maxHp, radius: e.radius || 0.7, bossKind: e.bossKind,
+        hp: e.hp, maxHp: e.maxHp, radius: e.radius || 0.7, bossKind: e.bossKind, bossId: e.bossId || '',
         state: e.state, flash: e.flash > 0,
       })),
       projectiles: this.projectiles.map(pr => ({ id: pr.id, x: pr.x, z: pr.z })),
       telegraphs: this.telegraphs.map(t => ({ x: t.x, z: t.z, r: t.r, kind: t.kind })),
       bases: this.field.bases.map(b => ({ x: b.x, z: b.z, captured: b.captured })),
-      boss: boss ? { name: boss.bossKind === 'mid' ? MID_BOSS.name : FINAL_BOSS.name, hp: boss.hp, maxHp: boss.maxHp, kind: boss.bossKind } : null,
+      boss: boss ? { id: boss.bossId, name: boss.bossName, hp: boss.hp, maxHp: boss.maxHp, kind: boss.bossKind } : null,
+      pairIdx: this.field.pairIdx, finalBossId: this.finalBoss.id,
     };
   }
 }

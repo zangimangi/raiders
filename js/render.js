@@ -55,6 +55,7 @@ function makePlayerMesh(colorIdx) {
   arm.add(armMesh, wrench);
   grp.add(body, helmet, pack, legL, legR, arm);
   grp.userData.arm = arm;
+  grp.scale.setScalar(1.15);
   return grp;
 }
 
@@ -81,6 +82,32 @@ function makeEnemyMesh(e) {
       new THREE.MeshStandardMaterial({ color: 0x66ccff, emissive: 0x2266aa }));
     eye.position.set(0, 1.15, 0.42);
     grp.add(b, gun, ant, eye);
+  } else if (e.bossId === 'mid2') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 3.2), mat(0x7fa8c9));
+    b.position.y = 1.2; b.castShadow = true;
+    const plow = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.1, 0.5), mat(0xd7e6f2));
+    plow.position.set(0, 0.8, 1.85); plow.rotation.x = -0.35;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.8, 1.1), mat(0x3d5a75));
+    cab.position.set(0, 2.35, -0.6);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0x66eaff, emissive: 0x2299bb }));
+    eye.position.set(0, 1.6, 1.63);
+    grp.add(b, plow, cab, eye);
+  } else if (e.bossId === 'final2') {
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0),
+      new THREE.MeshStandardMaterial({ color: 0x3a6bd8, roughness: 0.25, metalness: 0.5, emissive: 0x0a2a66 }));
+    core.position.y = 2.3; core.castShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.2, 8, 24), mat(0xe3cf6b));
+    ring.rotation.x = Math.PI / 3; ring.position.y = 2.3;
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.14, 8, 24), mat(0xb49ae0));
+    ring2.rotation.x = -Math.PI / 3; ring2.position.y = 2.3;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.1, 0.8, 6), mat(0x2c3550));
+    base.position.y = 0.4;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x66eaff, emissive: 0x2288aa }));
+    eye.position.set(0, 2.3, 1.6);
+    grp.add(core, ring, ring2, base, eye);
+    grp.userData.spin = ring;
   } else if (e.bossKind === 'mid') {
     const b = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 3.4), mat(0x8a6d3b));
     b.position.y = 1.3; b.castShadow = true;
@@ -338,7 +365,7 @@ export class Renderer3D {
     this.camTarget.x += (focusX - this.camTarget.x) * Math.min(1, dt * 6);
     this.camTarget.z += (focusZ - this.camTarget.z) * Math.min(1, dt * 6);
     const cx = this.camTarget.x + shX, cz = this.camTarget.z + shZ;
-    this.camera.position.set(cx, 40, cz + 27);
+    this.camera.position.set(cx, 35, cz + 23.5);
     this.camera.lookAt(cx, 0, cz + 2);
     this.sun.position.set(cx + 18, 30, cz + 10);
     this.sun.target.position.set(cx, 0, cz);

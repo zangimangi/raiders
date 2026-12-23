@@ -36,11 +36,72 @@ let isTouch = false;
 const keys = {};
 const touchHeld = {};
 let joyVec = { x: 0, y: 0 };
+
+// キーバインド（PCのみ。保存先は設定内 bindings）
+const DEFAULT_BINDS = {
+  up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD',
+  light: 'KeyJ', heavy: 'KeyK', dodge: 'Space', heal: 'KeyL',
+  lock: 'KeyQ', map: 'KeyM', pause: 'Escape',
+};
+const BIND_LABELS = [
+  ['up', '移動・上'], ['down', '移動・下'], ['left', '移動・左'], ['right', '移動・右'],
+  ['light', '軽攻撃'], ['heavy', '強攻撃'], ['dodge', '回避'], ['heal', '回復'],
+  ['lock', 'ロックオン'], ['map', 'マップ'], ['pause', 'ポーズ'],
+];
+let binds = Object.assign({}, DEFAULT_BINDS, save.settings.bindings || {});
+save.settings.bindings = binds;
+let bindCapture = null; // 待ち受け中のアクション名
+
+function keyLabel(code) {
+  if (!code) return '未設定';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Arrow')) return { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code];
+  return code;
+}
+function renderBindRows() {
+  const wrap = $('bindRows');
+  wrap.innerHTML = '';
+  for (const [action, label] of BIND_LABELS) {
+    const row = document.createElement('div');
+    row.className = 'bindRow';
+    const btn = document.createElement('button');
+    btn.className = 'bindKey' + (bindCapture === action ? ' listening' : '');
+    btn.dataset.action = action;
+    btn.textContent = bindCapture === action ? 'キーを押してください…' : keyLabel(binds[action]);
+    btn.addEventListener('click', () => {
+      bindCapture = bindCapture === action ? null : action;
+      renderBindRows();
+    });
+    const lab = document.createElement('span');
+    lab.className = 'bindLabel';
+    lab.textContent = label;
+    row.appendChild(lab);
+    row.appendChild(btn);
+    wrap.appendChild(row);
+  }
+}
+function assignBind(action, code) {
+  // 同じキーが他の項目にあれば外す（重複割当て防止）
+  for (const k of Object.keys(binds)) if (k !== action && binds[k] === code) binds[k] = '';
+  binds[action] = code;
+  save.settings.bindings = binds;
+  storeSave(save);
+  bindCapture = null;
+  renderBindRows();
+}
+
 window.addEventListener('keydown', e => {
+  // キーバインド待ち受け中は最優先で取り込む
+  if (bindCapture) {
+    e.preventDefault();
+    assignBind(bindCapture, e.code);
+    return;
+  }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
-  if (e.code === 'KeyM' && screen === 'run') toggleBigMap();
-  if (e.code === 'Escape' && screen === 'run') togglePause();
+  if (binds.map && e.code === binds.map && screen === 'run') toggleBigMap();
+  if (binds.pause && e.code === binds.pause && screen === 'run') togglePause();
   if (e.code === 'KeyT' && screen === 'run' && !e.repeat) {
     if (role === 'guest') guestNet && guestNet.sendDebugT();
     else if (sim) sim.debugAdvance();
@@ -50,18 +111,19 @@ window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 function readInput() {
   let mx = 0, mz = 0;
-  if (keys['KeyA']) mx -= 1;
-  if (keys['KeyD']) mx += 1;
-  if (keys['KeyW']) mz -= 1;
-  if (keys['KeyS']) mz += 1;
+  if (binds.left && keys[binds.left]) mx -= 1;
+  if (binds.right && keys[binds.right]) mx += 1;
+  if (binds.up && keys[binds.up]) mz -= 1;
+  if (binds.down && keys[binds.down]) mz += 1;
   if (joyVec.x || joyVec.y) { mx = joyVec.x; mz = joyVec.y; }
+  const held = c => !!(c && keys[c]);
   return {
     mx, mz,
-    light: !!(keys['KeyJ'] || touchHeld.light),
-    heavy: !!(keys['KeyK'] || touchHeld.heavy),
-    dodge: !!(keys['Space'] || touchHeld.dodge),
-    heal: !!(keys['KeyL'] || touchHeld.heal),
-    lock: !!(keys['KeyQ'] || touchHeld.lock),
+    light: !!(held(binds.light) || touchHeld.light),
+    heavy: !!(held(binds.heavy) || touchHeld.heavy),
+    dodge: !!(held(binds.dodge) || touchHeld.dodge),
+    heal: !!(held(binds.heal) || touchHeld.heal),
+    lock: !!(held(binds.lock) || touchHeld.lock),
   };
 }
 
@@ -121,9 +183,19 @@ $('btnSettings').addEventListener('click', () => {
   $('setName').value = save.settings.name;
   $('setBgm').value = save.settings.bgm * 100;
   $('setSe').value = save.settings.se * 100;
+  bindCapture = null;
+  renderBindRows();
   $('modal-settings').classList.remove('hidden');
 });
+$('btnBindReset').addEventListener('click', () => {
+  binds = Object.assign({}, DEFAULT_BINDS);
+  save.settings.bindings = binds;
+  storeSave(save);
+  bindCapture = null;
+  renderBindRows();
+});
 $('btnSettingsClose').addEventListener('click', () => {
+  bindCapture = null;
   save.settings.name = $('setName').value.trim() || 'クルー';
   save.settings.bgm = $('setBgm').value / 100;
   save.settings.se = $('setSe').value / 100;
@@ -402,7 +474,7 @@ function finishRun(result) {
   audio.stopBgm();
   const me = getMyPlayer(lastSnap);
   let medalNew = false;
-  if (result.clear) medalNew = recordMedal(save, 'final1');
+  if (result.clear) medalNew = recordMedal(save, result.finalBossId || (lastSnap && lastSnap.finalBossId) || 'final1');
   $('resultTitle').textContent = result.clear ? 'ラン・クリア' : 'ラン失敗';
   $('resultTime').textContent = fmtTime(result.time);
   $('resultMedal').classList.toggle('hidden', !medalNew);
