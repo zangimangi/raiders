@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>RAIDERS</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="game3d"></canvas>
+
+<!-- ===== ラン中HUD ===== -->
+<div id="hud" class="hidden">
+  <div id="selfStatus">
+    <div class="barRow"><span class="barLabel">HP</span><div class="bar hpBar"><div id="hpFill"></div></div></div>
+    <div class="barRow"><span class="barLabel">ST</span><div class="bar stBar"><div id="stFill"></div></div>
+      <div id="healBox" title="修理キット">✚ <span id="healCount">3</span></div>
+    </div>
+    <div id="partyList"></div>
+  </div>
+  <div id="mapBox">
+    <canvas id="minimap" width="150" height="150"></canvas>
+    <div id="phaseInfo"><span id="phaseName">探索</span> <span id="phaseTimer">4:00</span></div>
+  </div>
+  <div id="bossBar" class="hidden"><div id="bossName"></div><div class="bar bossBarBg"><div id="bossFill"></div></div></div>
+  <div id="banner" class="hidden"></div>
+  <div id="markers"></div>
+  <button id="pauseBtn" class="hudBtn">II</button>
+  <button id="netToggle">NET</button>
+  <div id="netdebug" class="hidden"></div>
+</div>
+
+<!-- 全体マップ -->
+<div id="bigmap" class="overlay hidden">
+  <canvas id="bigmapCanvas" width="520" height="520"></canvas>
+  <div class="overlayHint">クリック／Mキーで閉じる</div>
+</div>
+
+<!-- 報酬3択 -->
+<div id="reward" class="overlay hidden">
+  <div class="overlayTitle">強化を選択</div>
+  <div id="rewardCards"></div>
+</div>
+
+<!-- ポーズ -->
+<div id="pause" class="overlay hidden">
+  <div class="overlayTitle">ポーズ</div>
+  <div class="overlaySub">取得した強化</div>
+  <div id="myUpgrades"></div>
+  <button id="resumeBtn" class="btn">戻る</button>
+  <button id="quitRunBtn" class="btn sub">ランを離脱する</button>
+</div>
+
+<!-- タッチ操作 -->
+<div id="touch" class="hidden">
+  <div id="joy"><div id="joyKnob"></div></div>
+  <div id="touchBtns">
+    <button class="tbtn small" data-act="lock">照準</button>
+    <button class="tbtn small" data-act="heal">回復</button>
+    <button class="tbtn big" data-act="light">軽</button>
+    <button class="tbtn big" data-act="heavy">強</button>
+    <button class="tbtn big" data-act="dodge">回避</button>
+  </div>
+</div>
+
+<!-- ===== タイトル ===== -->
+<div id="scr-title" class="screen">
+  <h1 class="gameTitle">RAIDERS</h1>
+  <div class="menuBtns">
+    <button id="btnSortie" class="btn main">出撃</button>
+    <button id="btnMother" class="btn">母艦</button>
+    <button id="btnSettings" class="btn">設定</button>
+  </div>
+</div>
+
+<!-- ===== ロビー ===== -->
+<div id="scr-lobby" class="screen hidden">
+  <h2>ロビー</h2>
+  <div id="lobbyTop">
+    <div class="lobbyRow">
+      <button id="btnCreate" class="btn main">ルームを作る</button>
+      <input id="joinCode" type="text" placeholder="ルームコード" maxlength="6" autocomplete="off">
+      <button id="btnJoin" class="btn">コードで参加</button>
+      <button id="btnSolo" class="btn">ソロで出撃</button>
+    </div>
+    <div id="lobbyMsg"></div>
+  </div>
+  <div id="lobbyRoom" class="hidden">
+    <div class="lobbyCols">
+      <div class="lobbyCol">
+        <div class="lobbyLabel">ルームコード</div>
+        <div class="codeRow"><span id="roomCode">------</span><button id="btnCopyCode" class="btn small">コピー</button></div>
+        <div class="lobbyLabel">参加者</div>
+        <ul id="memberList"></ul>
+        <button id="btnStart" class="btn main hidden">出撃開始</button>
+        <div id="guestWait" class="hidden">ホストの開始を待っています</div>
+        <button id="btnLeaveLobby" class="btn sub">ロビーを出る</button>
+      </div>
+      <div class="lobbyCol">
+        <div class="lobbyLabel">惑星</div>
+        <canvas id="planetPreview" width="260" height="190"></canvas>
+        <div id="planetName"></div>
+      </div>
+    </div>
+  </div>
+  <button id="btnLobbyBack" class="btn sub backBtn">タイトルへ</button>
+</div>
+
+<!-- ===== 母艦 ===== -->
+<div id="scr-mother" class="screen hidden">
+  <h2>母艦 ― 勲章</h2>
+  <div id="medalGrid"></div>
+  <button id="btnMotherBack" class="btn sub backBtn">タイトルへ</button>
+</div>
+
+<!-- ===== 設定 ===== -->
+<div id="modal-settings" class="overlay hidden">
+  <div class="overlayTitle">設定</div>
+  <label class="setRow">表示名 <input id="setName" type="text" maxlength="10"></label>
+  <label class="setRow">BGM音量 <input id="setBgm" type="range" min="0" max="100"></label>
+  <label class="setRow">SE音量 <input id="setSe" type="range" min="0" max="100"></label>
+  <button id="btnSettingsClose" class="btn main">閉じる</button>
+</div>
+
+<!-- ===== リザルト ===== -->
+<div id="scr-result" class="screen hidden">
+  <h2 id="resultTitle">ラン・クリア</h2>
+  <div id="resultMedal" class="hidden">勲章を獲得しました</div>
+  <div class="resultRow">タイム <span id="resultTime">0:00</span></div>
+  <div class="overlaySub">今回選んだ強化</div>
+  <div id="resultUpgrades"></div>
+  <div class="menuBtns">
+    <button id="btnAgain" class="btn main hidden">もう1ラン</button>
+    <button id="btnResultMother" class="btn">母艦</button>
+    <button id="btnResultTitle" class="btn">タイトル</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
