@@ -45,7 +45,7 @@ export function genField(seed) {
     const a = rnd() * Math.PI * 2, d = 12 + rnd() * 76;
     const x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (obstacles.some(o => Math.hypot(o.x - x, o.z - z) < 7)) continue;
-    obstacles.push({ x, z, r: 1 + rnd() * 1.8, h: 1.5 + rnd() * 4, kind: rnd() < 0.5 ? 'rock' : 'pillar', rot: rnd() * Math.PI });
+    const kr = rnd(); obstacles.push({ x, z, r: 1 + rnd() * 1.8, h: 1.5 + rnd() * 4, kind: kr < 0.28 ? 'crystal' : kr < 0.64 ? 'rock' : 'pillar', rot: rnd() * Math.PI });
   }
   const hazards = [];
   guard = 0;

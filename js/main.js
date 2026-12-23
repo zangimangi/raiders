@@ -694,7 +694,20 @@ function loop(now) {
   const rawDt = (now - lastFrame) / 1000;
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
-  if (!running || screen !== 'run') return;
+  if (!running || screen !== 'run') {
+    // タイトル／母艦では背景にフィールドをゆっくり流す
+    if (field && (screen === 'title' || screen === 'mother')) {
+      const t = now / 1000;
+      const idleState = {
+        players: [], enemies: [], projectiles: [], telegraphs: [],
+        bases: field.bases.map(b => ({ x: b.x, z: b.z, captured: false })),
+        radius: 90,
+      };
+      renderer.sync(idleState, dt);
+      renderer.render(Math.sin(t * 0.07) * 26, Math.cos(t * 0.05) * 26, dt);
+    }
+    return;
+  }
 
   const input = readInput();
   if (role === 'guest') {
@@ -760,6 +773,9 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 window.addEventListener('resize', () => renderer.resize());
+seed = (Math.random() * 1e9) | 0;
+field = genField(seed);
+renderer.buildField(field);
 showScreen('title');
 
 // 検証用デバッグフック（画面には出ない）
